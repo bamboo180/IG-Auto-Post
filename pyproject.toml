@@ -1,0 +1,8 @@
+[project]
+name = "ig-auto-post"
+version = "0.1.0"
+requires-python = ">=3.10"
+description = "IG 自動排程發文（Instagram API + GitHub Actions）"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
