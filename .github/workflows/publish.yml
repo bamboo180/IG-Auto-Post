@@ -1,0 +1,70 @@
+name: IG 排程發文
+
+on:
+  schedule:
+    # 台灣時間 07:00–23:30，每 30 分鐘檢查一次（GitHub 用 UTC，台灣 = UTC+8）
+    # 私人程式庫每月有 2,000 分鐘免費額度，這個頻率大約用掉 1,000 分鐘。
+    - cron: "*/30 23 * * *"
+    - cron: "*/30 0-15 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "要做什麼"
+        type: choice
+        options:
+          - publish
+          - dry-run
+          - check
+        default: dry-run
+
+concurrency:
+  group: ig-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 執行
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          MEDIA_REPO: ${{ vars.MEDIA_REPO }}
+          MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL }}
+          MAX_LATE_HOURS: ${{ vars.MAX_LATE_HOURS }}
+          MODE: ${{ inputs.mode || 'publish' }}
+        run: |
+          case "$MODE" in
+            check)   python -m igpost check ;;
+            dry-run) python -m igpost publish --dry-run ;;
+            *)       python -m igpost publish ;;
+          esac
+
+      - name: 把發文結果寫回程式庫
+        if: always() && (inputs.mode || 'publish') == 'publish'
+        run: |
+          if git diff --quiet -- posts; then
+            echo "沒有需要寫回的變更"
+            exit 0
+          fi
+          git config user.name "ig-auto-post[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add posts
+          git commit -m "發文紀錄 $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase --autostash && git push && exit 0
+            sleep $((i * 5))
+          done
+          echo "::error::寫回發文紀錄失敗，請手動檢查，避免重複發文"
+          exit 1
