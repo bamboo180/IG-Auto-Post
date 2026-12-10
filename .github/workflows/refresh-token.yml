@@ -1,0 +1,59 @@
+name: 延長 IG 權杖
+
+# IG 長期權杖 60 天到期。這裡每週一自動延長一次，
+# 有設定 GH_PAT 就自動把新權杖存回 Secrets；沒有設定或失敗就開一張 Issue 提醒你。
+
+on:
+  schedule:
+    - cron: "0 1 * * 1" # 每週一台灣時間 09:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 向 Instagram 延長權杖
+        id: refresh
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: python -m igpost refresh-token --output "$RUNNER_TEMP/new_token.txt"
+
+      - name: 存回 GitHub Secrets
+        id: save
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "saved=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::沒有設定 GH_PAT，無法自動存回新權杖"
+            exit 0
+          fi
+          gh secret set IG_ACCESS_TOKEN --repo "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/new_token.txt"
+          echo "saved=true" >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP/new_token.txt"
+
+      - name: 需要手動更新時開 Issue 提醒
+        if: failure() || steps.save.outputs.saved == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          rm -f "$RUNNER_TEMP/new_token.txt"
+          title="IG 權杖需要手動更新"
+          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
+            echo "已有提醒 Issue"; exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "自動延長 IG 權杖沒有成功（執行紀錄：$RUN_URL）。
+
+          請照 docs/meta-setup.md 的「第 5 步：產生權杖」重新產生權杖，貼到 Settings → Secrets and variables → Actions 的 IG_ACCESS_TOKEN。
+          權杖過期後排程會發文失敗，請在到期前處理。"
