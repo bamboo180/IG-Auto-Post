@@ -1,0 +1,27 @@
+name: 檢查貼文與程式
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "posts/**"
+      - "igpost/**"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: 單元測試
+        run: python -m pytest -q
+      - name: 檢查所有 post.json
+        run: python -m igpost validate
